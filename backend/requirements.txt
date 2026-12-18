@@ -7,4 +7,5 @@ pandas
 scikit-learn
 reportlab
 google-auth
+gunicorn
 pytest

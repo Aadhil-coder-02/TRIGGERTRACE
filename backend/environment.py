@@ -206,7 +206,6 @@ def get_hourly(district, start_date, end_date, lat=None, lon=None):
 
     if missing and not is_synthetic and use_cache_only != 1 and lat is not None and lon is not None:
         try:
-            os.makedirs(cache_dir, exist_ok=True)
             weather_url = 'https://archive-api.open-meteo.com/v1/archive'
             weather_params = {
                 'latitude': lat,
@@ -231,14 +230,18 @@ def get_hourly(district, start_date, end_date, lat=None, lon=None):
             a_res = requests.get(air_url, params=air_params, timeout=10)
             a_data = a_res.json() if a_res.ok else None
 
-            if w_data and 'hourly' in w_data:
-                cache_file = os.path.join(cache_dir, f"{district}_{start_date}_{end_date}_weather.json")
-                with open(cache_file, 'w', encoding='utf-8') as f:
-                    json.dump(w_data, f)
-            if a_data and 'hourly' in a_data:
-                cache_file = os.path.join(cache_dir, f"{district}_{start_date}_{end_date}_air.json")
-                with open(cache_file, 'w', encoding='utf-8') as f:
-                    json.dump(a_data, f)
+            try:
+                os.makedirs(cache_dir, exist_ok=True)
+                if w_data and 'hourly' in w_data:
+                    cache_file = os.path.join(cache_dir, f"{district}_{start_date}_{end_date}_weather.json")
+                    with open(cache_file, 'w', encoding='utf-8') as f:
+                        json.dump(w_data, f)
+                if a_data and 'hourly' in a_data:
+                    cache_file = os.path.join(cache_dir, f"{district}_{start_date}_{end_date}_air.json")
+                    with open(cache_file, 'w', encoding='utf-8') as f:
+                        json.dump(a_data, f)
+            except OSError as cache_err:
+                print(f"[environment] Cache write skipped (read-only filesystem): {cache_err}")
 
             if w_data and 'hourly' in w_data:
                 wh = w_data['hourly']

@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: triggertrace-api
+    rootDir: backend
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /api/health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: PORT
+        value: 10000
+      - key: DATABASE_PATH
+        value: /tmp/triggertrace.db
+      - key: DEFAULT_DISTRICT
+        value: Coimbatore
+      - key: DEFAULT_LATITUDE
+        value: 11.0168
+      - key: DEFAULT_LONGITUDE
+        value: 76.9558
+      - key: USE_CACHE_ONLY
+        value: 0
+      - key: CACHE_DIR
+        value: /tmp/cache
+      - key: MIN_ATTACKS
+        value: 10
+      - key: MIN_CHECKIN_DAYS
+        value: 30
+      - key: BOOTSTRAP_RESAMPLES
+        value: 200
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DATA_LABEL
+        value: "Weather and air quality: Open-Meteo.com (CC BY 4.0)"
+      - key: FIREBASE_PROJECT_ID
+        sync: false

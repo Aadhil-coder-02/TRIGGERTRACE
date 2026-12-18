@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from flask import Flask, g, send_from_directory, render_template_string, current_app
 from flask_cors import CORS
@@ -23,10 +24,25 @@ def close_db(e=None):
     if db is not None:
         db.close()
 
+def _writable_fallback_dir():
+    return '/tmp' if os.path.exists('/tmp') else tempfile.gettempdir()
+
 def init_db(app):
     db_path = app.config['DATABASE_PATH']
-    os.makedirs(os.path.dirname(db_path), exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    try:
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    except OSError:
+        db_path = os.path.join(_writable_fallback_dir(), 'triggertrace.db')
+        app.config['DATABASE_PATH'] = db_path
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+
+    try:
+        conn = sqlite3.connect(db_path)
+    except sqlite3.OperationalError:
+        db_path = os.path.join(_writable_fallback_dir(), 'triggertrace.db')
+        app.config['DATABASE_PATH'] = db_path
+        conn = sqlite3.connect(db_path)
+
     conn.execute("PRAGMA foreign_keys = ON;")
     schema_file = Path(__file__).resolve().parent / 'schema.sql'
     with open(schema_file, 'r', encoding='utf-8') as f:
@@ -67,6 +83,15 @@ def create_app(test_config=None):
         cache_dir = str((base_dir / raw_cache_dir).resolve())
     else:
         cache_dir = raw_cache_dir
+
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+    except OSError:
+        cache_dir = os.path.join(_writable_fallback_dir(), 'cache')
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+        except OSError:
+            pass
 
     app.config.from_mapping(
         SECRET_KEY=os.getenv('SECRET_KEY', 'dev-secret-key-triggertrace'),
@@ -137,8 +162,9 @@ def create_app(test_config=None):
 
     return app
 
+app = create_app()
+
 if __name__ == '__main__':
-    app = create_app()
     port = app.config['PORT']
     print(f"TriggerTrace backend listening on http://0.0.0.0:{port}")
     app.run(host='0.0.0.0', port=port, debug=False)
