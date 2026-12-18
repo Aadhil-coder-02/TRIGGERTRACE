@@ -35,7 +35,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         runtimeCaching: [
           {
-            urlPattern: /^\/api\/.*$/,
+            urlPattern: /\/api\/(live|risk)/,
+            handler: 'NetworkOnly'
+          },
+          {
+            urlPattern: /^\/api\/(?!live|risk).*$/,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',

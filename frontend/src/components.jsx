@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   UploadCloud,
   User,
-  HeartPulse,
   Droplets,
   Wind,
   Check,
@@ -20,8 +19,10 @@ import {
   Thermometer,
   CloudRain,
   Plus,
-  Download
+  Download,
+  Flame
 } from 'lucide-react';
+import { useT } from './i18n';
 
 // Central Icon mapping
 export function Icon({ name, size = 20, strokeWidth = 2, className = '', color }) {
@@ -77,6 +78,8 @@ export function Icon({ name, size = 20, strokeWidth = 2, className = '', color }
       return <Plus {...iconProps} />;
     case 'download':
       return <Download {...iconProps} />;
+    case 'flame':
+      return <Flame {...iconProps} />;
     case 'check':
       return <Check {...iconProps} />;
     case 'x':
@@ -316,9 +319,23 @@ export function DayStrip({ days = [], selectedDate, onSelectDate }) {
             <span style={{ fontSize: 11, color: isSelected ? '#178578' : '#526773', fontWeight: isSelected ? 700 : 500 }}>
               {d.dayNum}
             </span>
-            <div style={style}>
+            <div style={{ ...style, position: 'relative' }}>
               {d.status === 'symptom-free' && <Icon name="check" size={13} color="#FFF" />}
               {d.status === 'symptoms' && <Icon name="alert" size={13} color="#FFF" />}
+              {d.hasAttack && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: -2,
+                    right: -2,
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    backgroundColor: '#B91C1C',
+                    border: '2px solid #FFFFFF'
+                  }}
+                />
+              )}
             </div>
           </div>
         );
@@ -361,9 +378,10 @@ export function ConfirmDialog({
   description,
   onCancel,
   onConfirm,
-  confirmText = 'Delete',
-  cancelText = 'Cancel'
+  confirmText,
+  cancelText
 }) {
+  const { t } = useT();
   if (!isOpen) return null;
 
   return (
@@ -390,10 +408,10 @@ export function ConfirmDialog({
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Button variant="outline" onClick={onCancel}>
-            {cancelText}
+            {cancelText || t('common.cancel')}
           </Button>
           <Button variant="danger" onClick={onConfirm}>
-            {confirmText}
+            {confirmText || t('common.delete')}
           </Button>
         </div>
       </div>
@@ -401,13 +419,14 @@ export function ConfirmDialog({
   );
 }
 
-// Emergency Banner (Home screen, top of check-in, etc.)
+// Emergency Banner (Home screen)
 export function EmergencyBanner() {
+  const { t } = useT();
   return (
     <div className="emergency-banner" role="alert">
       <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
       <div>
-        During a severe attack, follow your asthma action plan or call emergency services first.
+        {t('emergency.banner')}
       </div>
     </div>
   );
@@ -415,13 +434,14 @@ export function EmergencyBanner() {
 
 // Sync Banner (When items are waiting to upload)
 export function SyncBanner({ count, onUploadClick }) {
+  const { t } = useT();
   if (!count || count <= 0) return null;
 
   return (
     <div className="sync-banner">
       <UploadCloud size={18} style={{ flexShrink: 0 }} />
       <div style={{ flex: 1 }}>
-        {count} saved on this phone. They upload when you are online.
+        {t('sync.waiting', { count })}
       </div>
       {onUploadClick && (
         <button
@@ -436,10 +456,237 @@ export function SyncBanner({ count, onUploadClick }) {
             cursor: 'pointer'
           }}
         >
-          Upload now
+          {t('sync.uploadNow')}
         </button>
       )}
     </div>
+  );
+}
+
+// Live Air-Quality & Weather Card (Feature 1)
+export function AirCard({ live, loading = false, unavailable = false }) {
+  const { t } = useT();
+
+  if (loading) {
+    return (
+      <Card className="air-card">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: '#102A38' }}>{t('air.title')}</span>
+          <span style={{ fontSize: 12, color: '#526773' }}>{t('air.loading')}</span>
+        </div>
+      </Card>
+    );
+  }
+
+  if (unavailable || !live) {
+    return (
+      <Card className="air-card" style={{ backgroundColor: '#F8FAFC' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Icon name="pm25" size={16} color="#526773" />
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#102A38' }}>{t('air.title')}</span>
+          </div>
+          <Pill variant="grey">{t('air.unavailable')}</Pill>
+        </div>
+      </Card>
+    );
+  }
+
+  const cat = live.pm2_5_category;
+  let pillVariant = 'grey';
+  if (cat === 'good') pillVariant = 'teal';
+  else if (cat === 'moderate') pillVariant = 'amber';
+  else if (cat === 'sensitive' || cat === 'unhealthy' || cat === 'very_unhealthy') pillVariant = 'crimson';
+
+  const categoryLabel = cat ? t(`air.category.${cat}`) : t('common.unknown');
+  const tipText = cat ? t(`air.tip.${cat}`) : null;
+
+  const fmtVal = (v, unit) => (v !== null && v !== undefined ? `${v}${unit}` : '--');
+  const rainVal = live.rainfall !== undefined ? live.rainfall : live.rain;
+
+  return (
+    <Card className={`air-card ${cat === 'very_unhealthy' ? 'very-unhealthy' : ''}`}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="pm25" size={16} color="#178578" />
+          <span style={{ fontSize: 13, fontWeight: 700, color: '#102A38' }}>{t('air.title')}</span>
+        </div>
+        <Pill variant={pillVariant}>{categoryLabel}</Pill>
+      </div>
+
+      <div className="air-metrics-grid">
+        <div className="air-metric-box">
+          <div className="air-metric-value">{fmtVal(live.temperature, '°C')}</div>
+          <div className="air-metric-label">{t('air.temperature')}</div>
+        </div>
+        <div className="air-metric-box">
+          <div className="air-metric-value">{fmtVal(live.humidity, '%')}</div>
+          <div className="air-metric-label">{t('air.humidity')}</div>
+        </div>
+        <div className="air-metric-box">
+          <div className="air-metric-value">{fmtVal(rainVal, ' mm')}</div>
+          <div className="air-metric-label">{t('air.rain')}</div>
+        </div>
+        <div className="air-metric-box">
+          <div className="air-metric-value">{fmtVal(live.pm2_5, '')}</div>
+          <div className="air-metric-label">{t('air.pm25')} (µg/m³)</div>
+        </div>
+      </div>
+
+      {tipText && (
+        <div className="air-tip">
+          {tipText}
+        </div>
+      )}
+
+      <div className="air-attribution">
+        <div>{t('air.attribWeather')}</div>
+        <div>{t('air.attribCams')}</div>
+      </div>
+    </Card>
+  );
+}
+
+// Daily Risk Alert Component (Feature 2, non-diagnostic)
+export function RiskAlert({ risk, dismissed = false, onDismiss }) {
+  const { t, lang } = useT();
+
+  if (!risk) return null;
+
+  if (risk.status === 'not_enough_data') {
+    return (
+      <Card className="risk-muted-card">
+        {t('risk.notEnoughData')}
+      </Card>
+    );
+  }
+
+  if (risk.status === 'no_alert' || risk.status === 'unavailable') {
+    return null;
+  }
+
+  if (risk.status !== 'alert' || dismissed) {
+    return null;
+  }
+
+  const factors = Array.isArray(risk.factors) ? risk.factors : [];
+  const factorNames = factors.map((f) => {
+    if (f.factor === 'pm25_lag1') {
+      return f.is_proxy ? t('risk.factor.pm25') : t('risk.factor.pm25_lag1');
+    }
+    return t(`risk.factor.${f.factor}`);
+  });
+
+  const joiner = lang === 'ta' ? ', ' : ' & ';
+  const factorText = factorNames.join(joiner);
+
+  return (
+    <Card className="risk-alert-card">
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <AlertTriangle size={18} color="#B45309" style={{ flexShrink: 0, marginTop: 2 }} />
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#92400E', marginBottom: 4 }}>
+            {t('risk.title')}
+          </div>
+          <p style={{ fontSize: 12, color: '#102A38', lineHeight: 1.45, marginBottom: 8 }}>
+            {t('risk.alertMessage', { factors: factorText })}
+          </p>
+          {factors.length > 0 && (
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: '#92400E', marginBottom: 4 }}>
+                {t('risk.factorsLabel')}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {factors.map((f) => {
+                  const name = f.factor === 'pm25_lag1'
+                    ? (f.is_proxy ? t('risk.factor.pm25') : t('risk.factor.pm25_lag1'))
+                    : t(`risk.factor.${f.factor}`);
+                  return (
+                    <Pill key={f.factor} variant="amber">
+                      {name}: {f.live_value} &gt; {f.attack_median}
+                    </Pill>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {risk.note && (
+            <div style={{ fontSize: 11, color: '#92400E', marginBottom: 6 }}>
+              {t('risk.proxyNote')}
+            </div>
+          )}
+          <div style={{ fontSize: 11, color: '#526773', marginBottom: 8, lineHeight: 1.35 }}>
+            {t('patterns.disclaimer')}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="tt-btn btn-outline"
+              style={{ minHeight: 34, padding: '4px 14px', fontSize: 12, borderColor: '#B45309', color: '#B45309', backgroundColor: '#FFFFFF' }}
+            >
+              {t('risk.gotIt')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// Symptom-Free Streak Card (Feature 3)
+export function StreakCard({ streak }) {
+  const { t } = useT();
+  const current = streak?.current ?? 0;
+  const best = streak?.best ?? 0;
+  const todayAnswered = streak?.today_answered ?? false;
+  const attackToday = streak?.attack_today ?? false;
+
+  let subText = '';
+  if (current === 0) {
+    if (attackToday) {
+      subText = t('streak.attackToday');
+    } else if (todayAnswered) {
+      subText = t('streak.symptomsToday');
+    } else {
+      subText = t('streak.startNew');
+    }
+  } else {
+    subText = !todayAnswered ? t('streak.todayUnansweredHint') : t('streak.best', { count: best });
+  }
+
+  return (
+    <Card className="streak-card">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1 }}>
+        <div style={{
+          width: 42,
+          height: 42,
+          borderRadius: '50%',
+          backgroundColor: current > 0 ? '#178578' : '#E2E8F0',
+          color: current > 0 ? '#FFFFFF' : '#526773',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0
+        }}>
+          <Icon name="flame" size={20} />
+        </div>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#526773', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+            {t('streak.title')}
+          </div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: '#102A38' }}>
+            {t('streak.daysInRow', { count: current })}
+          </div>
+          <div style={{ fontSize: 12, color: '#526773', marginTop: 2 }}>
+            {subText}
+          </div>
+        </div>
+      </div>
+      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+        <Pill variant="teal">{t('streak.best', { count: best })}</Pill>
+      </div>
+    </Card>
   );
 }
 
@@ -450,6 +697,9 @@ export function TopBar({
   showBack = false,
   onBack
 }) {
+  const { t } = useT();
+  const statusText = isOnline ? district : t('common.offline');
+
   return (
     <header className="top-bar">
       <div className="top-bar-left">
@@ -458,10 +708,10 @@ export function TopBar({
             onClick={onBack}
             className="tt-btn btn-ghost"
             style={{ minHeight: 36, minWidth: 36, padding: 6, gap: 4 }}
-            aria-label="Back"
+            aria-label={t('common.back')}
           >
             <ChevronLeft size={20} />
-            <span style={{ fontSize: 14, fontWeight: 600, color: '#102A38' }}>Back</span>
+            <span style={{ fontSize: 14, fontWeight: 600, color: '#102A38' }}>{t('common.back')}</span>
           </button>
         ) : (
           <>
@@ -471,9 +721,9 @@ export function TopBar({
         )}
       </div>
 
-      <div className="status-pill" title={isOnline ? district : 'Offline'}>
+      <div className="status-pill" title={statusText}>
         <div className={`status-dot ${isOnline ? 'online' : 'offline'}`} />
-        <span className="status-pill-text">{isOnline ? district : 'Offline'}</span>
+        <span className="status-pill-text">{statusText}</span>
       </div>
     </header>
   );
@@ -481,16 +731,17 @@ export function TopBar({
 
 // Bottom Nav Tab Bar (Screen 02, 05, 07/08, 09, 10)
 export function BottomNav({ activeTab, onSelectTab }) {
+  const { t } = useT();
   const tabs = [
-    { id: 'attack', label: 'Attack', icon: 'pulse' },
-    { id: 'checkin', label: 'Check-in', icon: 'checkin' },
-    { id: 'patterns', label: 'Patterns', icon: 'patterns' },
-    { id: 'doctor', label: 'Doctor', icon: 'doctor' },
-    { id: 'settings', label: 'Settings', icon: 'settings' }
+    { id: 'attack', label: t('nav.attack'), icon: 'pulse' },
+    { id: 'checkin', label: t('nav.checkin'), icon: 'checkin' },
+    { id: 'patterns', label: t('nav.patterns'), icon: 'patterns' },
+    { id: 'doctor', label: t('nav.doctor'), icon: 'doctor' },
+    { id: 'settings', label: t('nav.settings'), icon: 'settings' }
   ];
 
   return (
-    <nav className="bottom-nav" aria-label="Bottom navigation">
+    <nav className="bottom-nav" aria-label={t('nav.ariaLabel')}>
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
         return (

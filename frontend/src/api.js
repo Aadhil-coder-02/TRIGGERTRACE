@@ -1,9 +1,11 @@
 // ---- TriggerTrace API & Offline Queue ----
+import { getIdToken } from './firebase';
 
 const QUEUE_KEY = 'tt_queue';
 const ID_MAP_KEY = 'tt_id_map';
 const PROFILE_KEY = 'tt_profile_id';
 const SAFETY_KEY = 'tt_safety_ack';
+const GUEST_KEY = 'tt_guest_mode';
 
 let listeners = [];
 
@@ -25,6 +27,23 @@ export function getProfileId() {
 
 export function setProfileId(id) {
   localStorage.setItem(PROFILE_KEY, String(id));
+  notifyListeners();
+}
+
+export function clearProfileId() {
+  localStorage.removeItem(PROFILE_KEY);
+}
+
+export function isGuestMode() {
+  return localStorage.getItem(GUEST_KEY) === 'true';
+}
+
+export function setGuestMode(guest) {
+  if (guest) {
+    localStorage.setItem(GUEST_KEY, 'true');
+  } else {
+    localStorage.removeItem(GUEST_KEY);
+  }
   notifyListeners();
 }
 
@@ -70,15 +89,36 @@ export function pendingCount() {
   return getQueue().filter(item => !item.failed).length;
 }
 
+const API_BASE = (
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) || ''
+).replace(/\/$/, '');
+
+function buildApiUrl(endpoint) {
+  if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
+    return endpoint;
+  }
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  return API_BASE ? `${API_BASE}${path}` : path;
+}
+
+async function authHeaders(extra = {}) {
+  const token = await getIdToken();
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra
+  };
+}
+
 // Low-level fetch wrapper with JSON error handling
 async function request(endpoint, options = {}) {
-  const url = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = buildApiUrl(endpoint);
+  const headers = await authHeaders({
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  });
   const response = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {})
-    },
-    ...options
+    ...options,
+    headers
   });
 
   const contentType = response.headers.get('content-type') || '';
@@ -101,8 +141,9 @@ async function request(endpoint, options = {}) {
 // ---- Direct API Endpoints ----
 
 export const api = {
-  // Health
+  // Health & Auth
   getHealth: () => request('/api/health'),
+  getAuthMe: () => request('/api/auth/me'),
 
   // Profiles
   getProfiles: () => request('/api/profiles'),
@@ -139,9 +180,25 @@ export const api = {
   // Patterns
   getPatterns: (profileId) => request(`/api/patterns?profile_id=${profileId}`),
 
+  // Live Conditions & Category (never cached stale)
+  getLive: (profileId, district) => {
+    const params = [];
+    if (profileId) params.push(`profile_id=${encodeURIComponent(profileId)}`);
+    if (district) params.push(`district=${encodeURIComponent(district)}`);
+    const qs = params.length ? `?${params.join('&')}` : '';
+    return request(`/api/live${qs}`, { cache: 'no-store' });
+  },
+
+  // Daily Risk Alert (non-diagnostic)
+  getRisk: (profileId) => request(`/api/risk?profile_id=${profileId}`, { cache: 'no-store' }),
+
+  // Symptom-Free Streak
+  getStreak: (profileId) => request(`/api/streak?profile_id=${profileId}`),
+
   // Doctor Report PDF
   downloadReport: async (profileId) => {
-    const res = await fetch(`/api/report?profile_id=${profileId}`);
+    const headers = await authHeaders();
+    const res = await fetch(buildApiUrl(`/api/report?profile_id=${profileId}`), { headers });
     if (!res.ok) {
       let errText = 'Failed to generate PDF';
       try {
@@ -155,6 +212,29 @@ export const api = {
     const a = document.createElement('a');
     a.href = downloadUrl;
     a.download = `triggertrace_summary_profile_${profileId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(downloadUrl);
+  },
+
+  // CSV Export (attacks | checkins | daily)
+  downloadCsv: async (profileId, kind) => {
+    const headers = await authHeaders();
+    const res = await fetch(buildApiUrl(`/api/export?profile_id=${profileId}&kind=${encodeURIComponent(kind)}`), { headers });
+    if (!res.ok) {
+      let errText = 'Failed to export CSV';
+      try {
+        const errJson = await res.json();
+        if (errJson.error) errText = errJson.error;
+      } catch {}
+      throw new Error(errText);
+    }
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = `triggertrace_${kind}_profile_${profileId}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

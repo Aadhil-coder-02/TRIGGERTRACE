@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'self' CHECK(role IN ('self', 'caregiver')),
     district TEXT,
+    firebase_uid TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 

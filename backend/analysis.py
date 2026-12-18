@@ -309,3 +309,214 @@ def run_analysis(profile_id=None, daily_table=None, min_attacks=None, min_checki
         "simple_check": simple_check,
         "disclaimer": DISCLAIMER
     }
+
+RISK_FACTOR_NAMES = {
+    "pm25_lag1": "PM2.5",
+    "humidity": "humidity",
+    "temperature": "temperature",
+    "rainfall": "rainfall"
+}
+
+def _format_factor_list(labels):
+    if not labels:
+        return ""
+    if len(labels) == 1:
+        return labels[0]
+    if len(labels) == 2:
+        return f"{labels[0]} and {labels[1]}"
+    return ", ".join(labels[:-1]) + f", and {labels[-1]}"
+
+def risk_today(profile_id, live, daily_table=None, analysis_result=None):
+    """
+    Compares today's live weather and air-quality values against the median of
+    past attack days for factors classified as 'possible higher risk'.
+    Never predicts an attack or implies causation.
+    """
+    if daily_table is None and profile_id is not None:
+        daily_table = build_daily_table(profile_id)
+
+    if analysis_result is None:
+        analysis_result = run_analysis(profile_id=profile_id, daily_table=daily_table)
+
+    if analysis_result.get("status") != "ok":
+        return {
+            "status": "not_enough_data",
+            "message": analysis_result.get(
+                "message",
+                "Risk alerts start after 10 attacks and 30 check-in days."
+            ),
+            "disclaimer": DISCLAIMER
+        }
+
+    if not live or not isinstance(live, dict):
+        return {
+            "status": "unavailable",
+            "message": "Live weather and air-quality data is currently unavailable.",
+            "disclaimer": DISCLAIMER
+        }
+
+    higher_risk = [
+        f for f in analysis_result.get("factors", [])
+        if f.get("verdict") == "possible higher risk"
+    ]
+    if not higher_risk:
+        return {
+            "status": "no_alert",
+            "message": "Today's conditions are not unusual compared with your past attack days.",
+            "disclaimer": DISCLAIMER
+        }
+
+    attack_rows = [
+        r for r in (daily_table or [])
+        if r.get("eligible") == 1 and r.get("attack") == 1
+    ]
+    if not attack_rows:
+        return {
+            "status": "no_alert",
+            "message": "Today's conditions are not unusual compared with your past attack days.",
+            "disclaimer": DISCLAIMER
+        }
+
+    triggered = []
+    proxy_note = None
+
+    for f in higher_risk:
+        key = f.get("factor")
+        attack_vals = []
+        for r in attack_rows:
+            v = r.get(key)
+            if v is not None:
+                try:
+                    fv = float(v)
+                    if not np.isnan(fv):
+                        attack_vals.append(fv)
+                except (ValueError, TypeError):
+                    pass
+
+        if not attack_vals:
+            continue
+
+        median_val = float(np.median(attack_vals))
+        is_proxy = False
+        live_val = None
+
+        if key == "pm25_lag1":
+            if live.get("pm25_lag1") is not None:
+                live_val = float(live["pm25_lag1"])
+                label = "previous-day PM2.5"
+            elif live.get("pm2_5") is not None:
+                live_val = float(live["pm2_5"])
+                is_proxy = True
+                label = "PM2.5"
+                proxy_note = "Current PM2.5 is used as a proxy for previous-day PM2.5 (pm25_lag1)."
+            else:
+                continue
+        elif key == "rainfall":
+            raw = live.get("rainfall") if live.get("rainfall") is not None else live.get("rain")
+            if raw is None:
+                continue
+            live_val = float(raw)
+            label = RISK_FACTOR_NAMES.get(key, key)
+        else:
+            raw = live.get(key)
+            if raw is None:
+                continue
+            live_val = float(raw)
+            label = RISK_FACTOR_NAMES.get(key, key)
+
+        if live_val > median_val:
+            triggered.append({
+                "factor": key,
+                "label": label,
+                "live_value": round(live_val, 2),
+                "attack_median": round(median_val, 2),
+                "is_proxy": is_proxy
+            })
+
+    if triggered:
+        factor_text = _format_factor_list([item["label"] for item in triggered])
+        message = (
+            f"Today's {factor_text} is higher than on most of your past attack days. "
+            "This is a possible pattern, not a cause. "
+            "Check your asthma action plan and keep your reliever close if your doctor has prescribed one."
+        )
+        res = {
+            "status": "alert",
+            "factors": triggered,
+            "message": message,
+            "disclaimer": DISCLAIMER
+        }
+        if proxy_note:
+            res["note"] = proxy_note
+        return res
+
+    res = {
+        "status": "no_alert",
+        "message": "Today's conditions are not unusual compared with your past attack days.",
+        "disclaimer": DISCLAIMER
+    }
+    if proxy_note:
+        res["note"] = proxy_note
+    return res
+
+def streak(profile_id=None, attack_dates=None, checkins=None, today_str=None):
+    """
+    Computes current and best consecutive symptom-free check-in streaks.
+    Only answered check-ins with had_symptoms=0 and no attack on that day count.
+    Missing check-ins, symptomatic check-ins, and attacks all break the streak.
+    """
+    if attack_dates is None or checkins is None:
+        db = get_db()
+        cur = db.cursor()
+        cur.execute("SELECT attacked_at FROM attacks WHERE profile_id = ?", (profile_id,))
+        attack_dates = {r['attacked_at'][:10] for r in cur.fetchall() if r['attacked_at']}
+
+        cur.execute("SELECT checkin_date, had_symptoms FROM checkins WHERE profile_id = ?", (profile_id,))
+        checkins = {r['checkin_date']: int(r['had_symptoms']) for r in cur.fetchall()}
+
+    if today_str is None:
+        today_str = datetime.now().strftime('%Y-%m-%d')
+
+    today_dt = datetime.strptime(today_str, '%Y-%m-%d')
+    attack_set = set(attack_dates)
+
+    def is_clean(d_str):
+        return (d_str in checkins) and (checkins[d_str] == 0) and (d_str not in attack_set)
+
+    last_checkin = max(checkins.keys()) if checkins else None
+    today_answered = today_str in checkins
+
+    current = 0
+    if today_answered:
+        curr_dt = today_dt
+        while is_clean(curr_dt.strftime('%Y-%m-%d')):
+            current += 1
+            curr_dt -= timedelta(days=1)
+    elif today_str not in attack_set:
+        curr_dt = today_dt - timedelta(days=1)
+        while is_clean(curr_dt.strftime('%Y-%m-%d')):
+            current += 1
+            curr_dt -= timedelta(days=1)
+
+    best = 0
+    if checkins:
+        min_dt = datetime.strptime(min(checkins.keys()), '%Y-%m-%d')
+        max_dt = max(datetime.strptime(max(checkins.keys()), '%Y-%m-%d'), today_dt)
+        run = 0
+        curr_dt = min_dt
+        while curr_dt <= max_dt:
+            if is_clean(curr_dt.strftime('%Y-%m-%d')):
+                run += 1
+                if run > best:
+                    best = run
+            else:
+                run = 0
+            curr_dt += timedelta(days=1)
+
+    return {
+        "current": current,
+        "best": best,
+        "last_checkin": last_checkin,
+        "today_answered": today_answered,
+        "attack_today": today_str in attack_set
+    }

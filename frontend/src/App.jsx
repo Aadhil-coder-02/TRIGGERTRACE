@@ -5,6 +5,7 @@ import {
   EmergencyBanner
 } from './components';
 import {
+  Screen00Auth,
   Screen01Safety,
   Screen02Home,
   Screen03FollowUp,
@@ -19,14 +20,26 @@ import {
   api,
   getProfileId,
   setProfileId,
+  clearProfileId,
   isSafetyAcked,
   setSafetyAcked,
-  subscribe,
-  pendingCount
+  isGuestMode,
+  setGuestMode,
+  subscribe
 } from './api';
+import {
+  onFirebaseAuthStateChanged,
+  handleAuthRedirect,
+  signOutUser
+} from './firebase';
+import { useT } from './i18n';
 
 export default function App() {
+  const { t } = useT();
   const [safetyAcked, setSafetyAckedState] = useState(() => isSafetyAcked());
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [guestMode, setGuestModeState] = useState(() => isGuestMode());
   const [currentTab, setCurrentTab] = useState('attack'); // 'attack' | 'checkin' | 'patterns' | 'doctor' | 'settings'
   const [subScreen, setSubScreen] = useState(null); // 'followup' | 'add-past' | null
   const [activeAttack, setActiveAttack] = useState(null);
@@ -36,6 +49,7 @@ export default function App() {
   const [currentProfile, setCurrentProfile] = useState({ id: 1, name: 'Demo user', role: 'self', district: 'Coimbatore' });
   const [attacks, setAttacks] = useState([]);
   const [checkins, setCheckins] = useState([]);
+  const [streak, setStreak] = useState(null);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [, setTick] = useState(0);
@@ -47,20 +61,42 @@ export default function App() {
       setProfiles(pList);
       const active = pList.find(p => p.id === profId) || pList[0] || { id: 1, name: 'Demo user', role: 'self', district: 'Coimbatore' };
       setCurrentProfile(active);
+      if (active?.id) {
+        setProfileId(active.id);
+      }
 
-      const attList = await api.getAttacks(active.id);
+      const [attList, chkList, streakRes] = await Promise.all([
+        api.getAttacks(active.id),
+        api.getCheckins(active.id),
+        api.getStreak(active.id).catch(() => null)
+      ]);
       setAttacks(attList);
-
-      const chkList = await api.getCheckins(active.id);
       setCheckins(chkList);
+      if (streakRes) setStreak(streakRes);
     } catch (err) {
       console.warn('Network load failed, using local/cached state:', err.message);
     }
   };
 
   useEffect(() => {
-    const activeProfId = getProfileId();
-    loadData(activeProfId);
+    handleAuthRedirect().then((redirectUser) => {
+      if (redirectUser) {
+        setGuestMode(false);
+        setGuestModeState(false);
+      }
+    });
+
+    const unsubAuth = onFirebaseAuthStateChanged((user) => {
+      setFirebaseUser(user || null);
+      setAuthReady(true);
+      if (user) {
+        setGuestMode(false);
+        setGuestModeState(false);
+        loadData(getProfileId());
+      } else {
+        loadData(getProfileId());
+      }
+    });
 
     const unsub = subscribe(() => {
       setTick(t => t + 1);
@@ -84,6 +120,7 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
     return () => {
+      unsubAuth();
       unsub();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
@@ -133,17 +170,38 @@ export default function App() {
     loadData(currentProfile.id);
   };
 
+  const handleSignOut = async () => {
+    await signOutUser();
+    setFirebaseUser(null);
+    setGuestMode(false);
+    setGuestModeState(false);
+    clearProfileId();
+    setProfiles([]);
+    setAttacks([]);
+    setCheckins([]);
+    setStreak(null);
+    setSubScreen(null);
+    setCurrentTab('attack');
+  };
+
+  const handleSignInRequested = () => {
+    setGuestMode(false);
+    setGuestModeState(false);
+    setSubScreen(null);
+  };
+
   // Determine which screens show back button and hide tab bar
-  // Screens 01, 03, 04, 11 show back chevron instead of the tab bar
+  // Screens 00 (Auth), 01 (Safety), 03 (FollowUp), 04 (AddPast), 12 (Design) hide tab bar
+  const showAuthScreen = safetyAcked && !isDesignRoute && authReady && !firebaseUser && !guestMode;
   const isBackScreen = subScreen === 'followup' || subScreen === 'add-past' || isDesignRoute;
-  const hideTabBar = !safetyAcked || isBackScreen;
+  const hideTabBar = !safetyAcked || showAuthScreen || isBackScreen;
 
   return (
     <div className="app-viewport">
       <div className="phone-frame">
         <div className="app-container">
           {/* Consistent Top Bar Header */}
-          {safetyAcked && !isDesignRoute && (
+          {safetyAcked && !showAuthScreen && !isDesignRoute && (
             <TopBar
               district={currentProfile?.district || 'Coimbatore'}
               isOnline={isOnline}
@@ -153,7 +211,7 @@ export default function App() {
           )}
 
           {/* Pinned Emergency Banner on Home Screen (Never scrolled away) */}
-          {safetyAcked && !isDesignRoute && currentTab === 'attack' && !subScreen && (
+          {safetyAcked && !showAuthScreen && !isDesignRoute && currentTab === 'attack' && !subScreen && (
             <div className="pinned-emergency-container">
               <EmergencyBanner />
             </div>
@@ -169,7 +227,7 @@ export default function App() {
                 className="tt-btn btn-ghost"
                 style={{ minHeight: 36, minWidth: 36, padding: 6, gap: 4 }}
               >
-                <span style={{ fontSize: 14, fontWeight: 600 }}>← Back to App</span>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>{t('common.backToApp')}</span>
               </button>
             </header>
           )}
@@ -181,6 +239,21 @@ export default function App() {
               <Screen01Safety
                 onAcknowledge={() => {
                   setSafetyAckedState(true);
+                }}
+              />
+            ) : showAuthScreen ? (
+              <Screen00Auth
+                onGuestContinue={() => {
+                  setGuestMode(true);
+                  setGuestModeState(true);
+                  clearProfileId();
+                  loadData(1);
+                }}
+                onSignedIn={() => {
+                  setGuestMode(false);
+                  setGuestModeState(false);
+                  clearProfileId();
+                  loadData(getProfileId());
                 }}
               />
             ) : isDesignRoute ? (
@@ -202,7 +275,13 @@ export default function App() {
                   <Screen02Home
                     profile={currentProfile}
                     attacks={attacks}
+                    streak={streak}
+                    isOnline={isOnline}
                     onAttackLogged={handleAttackLogged}
+                    onEditAttack={(att) => {
+                      setActiveAttack(att);
+                      setSubScreen('followup');
+                    }}
                     onNavigate={(dest) => {
                       if (dest === 'add-past') setSubScreen('add-past');
                       if (dest === 'checkin') setCurrentTab('checkin');
@@ -212,6 +291,8 @@ export default function App() {
                   <Screen05CheckIn
                     profile={currentProfile}
                     checkins={checkins}
+                    attacks={attacks}
+                    streak={streak}
                     onSaved={() => loadData(currentProfile.id)}
                   />
                 ) : currentTab === 'patterns' ? (
@@ -223,6 +304,10 @@ export default function App() {
                     profile={currentProfile}
                     attacks={attacks}
                     isOnline={isOnline}
+                    onEditAttack={(att) => {
+                      setActiveAttack(att);
+                      setSubScreen('followup');
+                    }}
                   />
                 ) : currentTab === 'settings' ? (
                   <Screen10Settings
@@ -240,6 +325,9 @@ export default function App() {
                     deferredPrompt={deferredPrompt}
                     onProfileCreated={handleProfileCreated}
                     onProfileDeleted={handleProfileDeleted}
+                    firebaseUser={firebaseUser}
+                    onSignOut={handleSignOut}
+                    onSignInRequested={handleSignInRequested}
                   />
                 ) : null}
               </div>

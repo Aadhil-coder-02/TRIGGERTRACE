@@ -32,12 +32,21 @@ def init_db(app):
     with open(schema_file, 'r', encoding='utf-8') as f:
         conn.executescript(f.read())
 
-    # Insert default profile if table is empty
     cur = conn.cursor()
+
+    # Ensure firebase_uid column exists on pre-existing databases
+    cur.execute("PRAGMA table_info(profiles)")
+    cols = {row[1] for row in cur.fetchall()}
+    if 'firebase_uid' not in cols:
+        cur.execute("ALTER TABLE profiles ADD COLUMN firebase_uid TEXT")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_profiles_firebase_uid ON profiles(firebase_uid)")
+    conn.commit()
+
+    # Insert default profile if table is empty
     cur.execute("SELECT COUNT(*) as count FROM profiles")
     if cur.fetchone()[0] == 0:
         cur.execute(
-            "INSERT INTO profiles (id, name, role, district) VALUES (1, 'Demo user', 'self', ?)",
+            "INSERT INTO profiles (id, name, role, district, firebase_uid) VALUES (1, 'Demo user', 'self', ?, NULL)",
             (app.config['DEFAULT_DISTRICT'],)
         )
         conn.commit()
@@ -72,15 +81,19 @@ def create_app(test_config=None):
         MIN_CHECKIN_DAYS=int(os.getenv('MIN_CHECKIN_DAYS', 30)),
         BOOTSTRAP_RESAMPLES=int(os.getenv('BOOTSTRAP_RESAMPLES', 500)),
         CORS_ORIGINS=[origin.strip() for origin in os.getenv('CORS_ORIGINS', 'http://localhost:5173,http://localhost:8000').split(',')],
-        DATA_LABEL=os.getenv('DATA_LABEL', 'Synthetic demo data')
+        DATA_LABEL=os.getenv('DATA_LABEL', 'Synthetic demo data'),
+        FIREBASE_PROJECT_ID=os.getenv('FIREBASE_PROJECT_ID', '')
     )
 
     if test_config:
         app.config.update(test_config)
 
+    from auth import authenticate_request
+
     @app.before_request
     def set_app_context():
         g.app = app
+        return authenticate_request()
 
     app.teardown_appcontext(close_db)
 
@@ -91,8 +104,16 @@ def create_app(test_config=None):
     from api import api as api_blueprint
     app.register_blueprint(api_blueprint, url_prefix='/api')
 
-    # Configure CORS
-    CORS(app, resources={r"/api/*": {"origins": app.config['CORS_ORIGINS']}})
+    # Configure CORS (allow Authorization header for Firebase ID tokens)
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": app.config['CORS_ORIGINS'],
+                "allow_headers": ["Content-Type", "Authorization"]
+            }
+        }
+    )
 
     # Serve built frontend from ../frontend/dist
     frontend_dist = (base_dir / '../frontend/dist').resolve()

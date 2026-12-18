@@ -1,9 +1,149 @@
 import os
 import json
+import math
 import sqlite3
 from datetime import datetime, timedelta
 import requests
 from flask import current_app, g
+
+# ============================================================================
+# US EPA 24-hour PM2.5 Breakpoints (µg/m³)
+# Source: US EPA Revised Air Quality Standards for Fine Particle Pollution
+# (2024 NAAQS 24-hour PM2.5 Breakpoints, 40 CFR Part 58, Table 2 to Subpart G)
+# Breakpoints:
+#   0.0 - 9.0 µg/m³: Good ('good')
+#   9.1 - 35.4 µg/m³: Moderate ('moderate')
+#   35.5 - 55.4 µg/m³: Unhealthy for Sensitive Groups ('sensitive')
+#   55.5 - 125.4 µg/m³: Unhealthy ('unhealthy')
+#   125.4 and above: Very Unhealthy ('very_unhealthy')
+# ============================================================================
+EPA_PM25_BREAKPOINTS = [
+    (9.0, 'good'),
+    (35.4, 'moderate'),
+    (55.4, 'sensitive'),
+    (125.4, 'unhealthy'),
+    (float('inf'), 'very_unhealthy')
+]
+
+def classify_pm25(val):
+    """
+    Classify a PM2.5 concentration (µg/m³) into EPA categories:
+    'good', 'moderate', 'sensitive', 'unhealthy', 'very_unhealthy'.
+    Returns None if val is None or cannot be parsed. Never guesses.
+    """
+    if val is None:
+        return None
+    try:
+        fval = float(val)
+    except (ValueError, TypeError):
+        return None
+
+    if math.isnan(fval) or math.isinf(fval) or fval < 0:
+        return None
+
+    for upper, category in EPA_PM25_BREAKPOINTS:
+        if fval <= upper:
+            return category
+    return 'very_unhealthy'
+
+def resolve_coordinates(district, lat=None, lon=None):
+    """
+    Resolves (lat, lon) for a district name, defaulting to configured coordinates
+    for Coimbatore or when geocoding is unavailable.
+    """
+    if lat is not None and lon is not None:
+        return float(lat), float(lon)
+
+    default_lat = current_app.config.get('DEFAULT_LATITUDE', 11.0168) if current_app else 11.0168
+    default_lon = current_app.config.get('DEFAULT_LONGITUDE', 76.9558) if current_app else 76.9558
+
+    clean = (district or '').replace('(synthetic)', '').replace('(Synthetic)', '').strip()
+    if not clean or 'coimbatore' in clean.lower():
+        return float(default_lat), float(default_lon)
+
+    try:
+        geo_res = requests.get(
+            'https://geocoding-api.open-meteo.com/v1/search',
+            params={'name': clean, 'count': 1, 'language': 'en', 'format': 'json'},
+            timeout=5
+        )
+        if geo_res.ok:
+            results = geo_res.json().get('results') or []
+            if results:
+                return float(results[0]['latitude']), float(results[0]['longitude'])
+    except Exception:
+        pass
+
+    return float(default_lat), float(default_lon)
+
+def get_live_conditions(district=None, lat=None, lon=None):
+    """
+    Fetches live weather (temperature, humidity, rainfall) and air quality (PM2.5)
+    from Open-Meteo current APIs. Never returns stale cached rows as live.
+    Returns None if live fetch is disabled (USE_CACHE_ONLY=1) or fails.
+    """
+    use_cache_only = int(current_app.config.get('USE_CACHE_ONLY', 0)) if current_app else 0
+    if use_cache_only == 1:
+        return None
+
+    target_district = (district or '').strip() or (
+        current_app.config.get('DEFAULT_DISTRICT', 'Coimbatore') if current_app else 'Coimbatore'
+    )
+    resolved_lat, resolved_lon = resolve_coordinates(target_district, lat=lat, lon=lon)
+
+    try:
+        weather_res = requests.get(
+            'https://api.open-meteo.com/v1/forecast',
+            params={
+                'latitude': resolved_lat,
+                'longitude': resolved_lon,
+                'current': 'temperature_2m,relative_humidity_2m,rain',
+                'timezone': 'auto'
+            },
+            timeout=10
+        )
+        if not weather_res.ok:
+            return None
+        w_json = weather_res.json()
+        w_curr = w_json.get('current')
+        if not w_curr:
+            return None
+
+        pm2_5 = None
+        try:
+            air_res = requests.get(
+                'https://air-quality-api.open-meteo.com/v1/air-quality',
+                params={
+                    'latitude': resolved_lat,
+                    'longitude': resolved_lon,
+                    'current': 'pm2_5',
+                    'timezone': 'auto'
+                },
+                timeout=10
+            )
+            if air_res.ok:
+                a_curr = air_res.json().get('current') or {}
+                pm2_5 = a_curr.get('pm2_5')
+        except Exception as e:
+            print(f"[environment] Open-Meteo live air-quality fetch failed: {e}")
+
+        return {
+            'district': target_district,
+            'observed_at': w_curr.get('time'),
+            'temperature': w_curr.get('temperature_2m'),
+            'humidity': w_curr.get('relative_humidity_2m'),
+            'rainfall': w_curr.get('rain'),
+            'pm2_5': pm2_5,
+            'pm2_5_category': classify_pm25(pm2_5),
+            'source': 'open-meteo',
+            'attribution': {
+                'weather': 'Weather and air quality: Open-Meteo.com (CC BY 4.0)',
+                'air_quality': 'Air quality data: CAMS via Open-Meteo.com'
+            }
+        }
+    except Exception as e:
+        print(f"[environment] Open-Meteo live weather fetch failed: {e}")
+        return None
 
 def get_db():
     if 'db' not in g:
