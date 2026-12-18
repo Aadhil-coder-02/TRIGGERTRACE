@@ -387,6 +387,18 @@ def get_patterns():
     res = run_analysis(profile_id=profile_id)
     return jsonify(res)
 
+@api.route('/demo/patterns', methods=['GET'])
+def get_demo_patterns():
+    from analysis import run_analysis
+    from demo_data import get_demo_dataset
+
+    ds = get_demo_dataset()
+    bootstrap_resamples = current_app.config.get('BOOTSTRAP_RESAMPLES', 200) if current_app else 200
+    res = run_analysis(daily_table=ds['daily_table'], bootstrap_resamples=bootstrap_resamples)
+    res['is_demo'] = True
+    res['demo_label'] = 'Synthetic demo dataset (Coimbatore, 90 days)'
+    return jsonify(res)
+
 # // ---- Report ----
 @api.route('/report', methods=['GET'])
 def get_report():
@@ -406,6 +418,19 @@ def get_report():
         mimetype='application/pdf',
         as_attachment=True,
         download_name=f"triggertrace_summary_profile_{profile_id}.pdf"
+    )
+
+@api.route('/demo/report', methods=['GET'])
+def get_demo_report():
+    from report import build_demo_report_pdf
+    prep_dt = _client_now() if request.args.get('tz_offset') is not None else None
+    pdf_bytes = build_demo_report_pdf(prep_dt=prep_dt)
+
+    return send_file(
+        io.BytesIO(pdf_bytes),
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name="triggertrace_demo_summary.pdf"
     )
 
 # // ---- Live Air Quality & Weather ----

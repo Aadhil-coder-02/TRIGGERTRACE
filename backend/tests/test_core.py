@@ -732,3 +732,36 @@ def test_attack_timezone_offset_preservation(tmp_path):
         'tz_offset_minutes': 330,
     })
     assert r_fut.status_code == 400
+
+
+def test_demo_patterns_and_demo_report_endpoints(tmp_path):
+    db_file = tmp_path / "test_demo_endpoints.db"
+    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file)})
+    client = app.test_client()
+
+    # Personal profile stays at not_enough_data (0 attacks / 0 check-ins)
+    r_personal = client.get('/api/patterns?profile_id=1')
+    assert r_personal.status_code == 200
+    assert r_personal.get_json()['status'] == 'not_enough_data'
+
+    # Optional demo pattern analysis runs on synthetic dataset without mutating personal DB
+    r_demo = client.get('/api/demo/patterns')
+    assert r_demo.status_code == 200
+    d_demo = r_demo.get_json()
+    assert d_demo['status'] == 'ok'
+    assert d_demo['is_demo'] is True
+    assert d_demo['n_attack_days'] == 16
+    assert d_demo['n_checkin_days'] == 75
+    assert 'not a cause' in d_demo['confidence_note'].lower()
+    assert len(d_demo['factors']) == 4
+
+    # Personal profile STILL untouched after demo endpoint call
+    r_personal_after = client.get('/api/patterns?profile_id=1')
+    assert r_personal_after.status_code == 200
+    assert r_personal_after.get_json()['n_attack_days'] == 0
+
+    # Optional demo PDF report downloads clean PDF bytes
+    r_pdf = client.get('/api/demo/report?tz_offset=330')
+    assert r_pdf.status_code == 200
+    assert r_pdf.mimetype == 'application/pdf'
+    assert r_pdf.data.startswith(b'%PDF-')

@@ -179,6 +179,7 @@ export const api = {
 
   // Patterns
   getPatterns: (profileId) => request(`/api/patterns?profile_id=${profileId}`),
+  getDemoPatterns: () => request('/api/demo/patterns'),
 
   // Live Conditions & Category (never cached stale)
   getLive: (profileId, district) => {
@@ -196,54 +197,48 @@ export const api = {
   getStreak: (profileId) => request(`/api/streak?profile_id=${profileId}&tz_offset=${getTzOffsetMinutes()}`),
 
   // Doctor Report PDF
-  downloadReport: async (profileId) => {
-    const headers = await authHeaders();
-    const res = await fetch(
-      buildApiUrl(`/api/report?profile_id=${profileId}&tz_offset=${getTzOffsetMinutes()}`),
-      { headers }
-    );
-    if (!res.ok) {
-      let errText = 'Failed to generate PDF';
-      try {
-        const errJson = await res.json();
-        if (errJson.error) errText = errJson.error;
-      } catch {}
-      throw new Error(errText);
-    }
-    const blob = await res.blob();
-    const downloadUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `triggertrace_summary_profile_${profileId}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(downloadUrl);
-  },
+  downloadReport: (profileId) => downloadBlob(
+    `/api/report?profile_id=${profileId}&tz_offset=${getTzOffsetMinutes()}`,
+    'Failed to generate PDF',
+    `triggertrace_summary_profile_${profileId}.pdf`
+  ),
+
+  // Demo Doctor Report PDF (synthetic sample data)
+  downloadDemoReport: () => downloadBlob(
+    `/api/demo/report?tz_offset=${getTzOffsetMinutes()}`,
+    'Failed to generate demo PDF',
+    'triggertrace_demo_summary.pdf'
+  ),
 
   // CSV Export (attacks | checkins | daily)
-  downloadCsv: async (profileId, kind) => {
-    const headers = await authHeaders();
-    const res = await fetch(buildApiUrl(`/api/export?profile_id=${profileId}&kind=${encodeURIComponent(kind)}`), { headers });
-    if (!res.ok) {
-      let errText = 'Failed to export CSV';
-      try {
-        const errJson = await res.json();
-        if (errJson.error) errText = errJson.error;
-      } catch {}
-      throw new Error(errText);
-    }
-    const blob = await res.blob();
-    const downloadUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `triggertrace_${kind}_profile_${profileId}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(downloadUrl);
-  }
+  downloadCsv: (profileId, kind) => downloadBlob(
+    `/api/export?profile_id=${profileId}&kind=${encodeURIComponent(kind)}`,
+    'Failed to export CSV',
+    `triggertrace_${kind}_profile_${profileId}.csv`
+  )
 };
+
+async function downloadBlob(endpoint, defaultError, filename) {
+  const headers = await authHeaders();
+  const res = await fetch(buildApiUrl(endpoint), { headers });
+  if (!res.ok) {
+    let errText = defaultError;
+    try {
+      const errJson = await res.json();
+      if (errJson.error) errText = errJson.error;
+    } catch {}
+    throw new Error(errText);
+  }
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = downloadUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(downloadUrl);
+}
 
 // ---- Offline Queue Operations ----
 

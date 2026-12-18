@@ -42,10 +42,33 @@ def build_report_pdf(profile_id, prep_dt=None):
     )
     recent_attacks = cur.fetchall()
 
-    from analysis import run_analysis, DISCLAIMER
+    from analysis import run_analysis
     analysis_res = run_analysis(profile_id)
-
     data_label = current_app.config.get('DATA_LABEL', 'Synthetic demo data') if current_app else 'Synthetic demo data'
+    return _render_report_pdf(profile, total_attacks, recent_attacks, analysis_res, data_label, prep_dt=prep_dt, is_demo=False)
+
+
+def build_demo_report_pdf(prep_dt=None):
+    """Build a clearly labeled sample Doctor Summary PDF from in-memory synthetic demo data."""
+    from analysis import run_analysis
+    from demo_data import get_demo_dataset
+
+    ds = get_demo_dataset()
+    bootstrap_resamples = current_app.config.get('BOOTSTRAP_RESAMPLES', 200) if current_app else 200
+    analysis_res = run_analysis(daily_table=ds['daily_table'], bootstrap_resamples=bootstrap_resamples)
+    return _render_report_pdf(
+        ds['profile'],
+        ds['total_attacks'],
+        ds['recent_attacks'],
+        analysis_res,
+        'Synthetic 90-day Coimbatore sample dataset (demo preview only)',
+        prep_dt=prep_dt,
+        is_demo=True,
+    )
+
+
+def _render_report_pdf(profile, total_attacks, recent_attacks, analysis_res, data_label, prep_dt=None, is_demo=False):
+    from analysis import DISCLAIMER
 
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -114,10 +137,24 @@ def build_report_pdf(profile_id, prep_dt=None):
     story = []
 
     # Title & Metadata
-    story.append(Paragraph("TriggerTrace: Doctor Summary", title_style))
+    title_text = "TriggerTrace: Demo Doctor Summary (Sample Data)" if is_demo else "TriggerTrace: Doctor Summary"
+    story.append(Paragraph(title_text, title_style))
     prep_date = (prep_dt or datetime.now()).strftime('%d %b %Y, %H:%M')
     meta_text = f"<b>Patient:</b> {esc(profile['name'])} ({esc(profile['role'])}) &nbsp;&nbsp;|&nbsp;&nbsp; <b>District:</b> {esc(profile['district'] or 'Not set')} &nbsp;&nbsp;|&nbsp;&nbsp; <b>Prepared:</b> {esc(prep_date)}"
     story.append(Paragraph(meta_text, meta_style))
+
+    if is_demo:
+        demo_box = [
+            [Paragraph("<b>SYNTHETIC DEMO REPORT:</b> Generated from 90-day sample Coimbatore data for preview only — not an actual patient record.", body_style)]
+        ]
+        t_demo = Table(demo_box, colWidths=[523])
+        t_demo.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#FFFBEB')),
+            ('BOX', (0,0), (-1,-1), 1, colors.HexColor('#F59E0B')),
+            ('PADDING', (0,0), (-1,-1), 6),
+        ]))
+        story.append(t_demo)
+        story.append(Spacer(1, 6))
 
     # Emergency-first reminder
     emergency_box = [

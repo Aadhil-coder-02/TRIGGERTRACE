@@ -1101,11 +1101,17 @@ export function Screen05CheckIn({ profile, checkins = [], attacks = [], streak =
 export function Screen07Patterns({ profile }) {
   const { t, translateVerdict, translateFactor } = useT();
   const [patterns, setPatterns] = useState(null);
+  const [demoPatterns, setDemoPatterns] = useState(null);
+  const [showingDemo, setShowingDemo] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let mounted = true;
+    setLoading(true);
+    setError('');
+    setShowingDemo(false);
     api.getPatterns(profile.id)
       .then((data) => {
         if (mounted) {
@@ -1122,7 +1128,25 @@ export function Screen07Patterns({ profile }) {
     return () => { mounted = false; };
   }, [profile.id]);
 
-  if (loading) {
+  const handleOpenDemo = async () => {
+    if (demoPatterns) {
+      setShowingDemo(true);
+      return;
+    }
+    setLoadingDemo(true);
+    setError('');
+    try {
+      const data = await api.getDemoPatterns();
+      setDemoPatterns(data);
+      setShowingDemo(true);
+    } catch (err) {
+      setError(err.message || t('patterns.loadError'));
+    } finally {
+      setLoadingDemo(false);
+    }
+  };
+
+  if (loading || loadingDemo) {
     return (
       <div>
         <h1 className="screen-title">{t('patterns.title')}</h1>
@@ -1153,14 +1177,21 @@ export function Screen07Patterns({ profile }) {
       <Card style={{ borderLeft: '4px solid #B91C1C' }}>
         <h2 className="card-title">{t('patterns.unavailableTitle')}</h2>
         <p className="body-text">{error}</p>
+        {showingDemo && (
+          <Button variant="outline" style={{ marginTop: 10 }} onClick={() => { setShowingDemo(false); setError(''); }}>
+            {t('patterns.demoBackBtn')}
+          </Button>
+        )}
       </Card>
     );
   }
 
+  const activePatterns = showingDemo ? demoPatterns : patterns;
+
   // Screen 08: Not enough data
-  if (!patterns || patterns.status === 'not_enough_data') {
-    const nAttacks = patterns?.n_attack_days || 0;
-    const nCheckins = patterns?.n_checkin_days || 0;
+  if (!showingDemo && (!activePatterns || activePatterns.status === 'not_enough_data')) {
+    const nAttacks = activePatterns?.n_attack_days || 0;
+    const nCheckins = activePatterns?.n_checkin_days || 0;
 
     return (
       <div>
@@ -1189,16 +1220,51 @@ export function Screen07Patterns({ profile }) {
             </div>
           </div>
         </Card>
+
+        {/* Optional demo pattern analysis preview */}
+        <Card style={{ padding: '16px 18px', borderLeft: '4px solid #178578' }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: '#102A38', marginBottom: 4 }}>
+            {t('patterns.demoPreviewTitle')}
+          </div>
+          <p className="body-text" style={{ fontSize: 12, marginBottom: 12 }}>
+            {t('patterns.demoPreviewDesc')}
+          </p>
+          <Button variant="outline" fullWidth icon="patterns" onClick={handleOpenDemo}>
+            {t('patterns.demoPreviewBtn')}
+          </Button>
+        </Card>
       </div>
     );
   }
 
-  // Screen 07: Enough data
-  const { n_attack_days, n_checkin_days, factors = [], simple_check = {} } = patterns;
+  // Screen 07: Enough data (or active demo preview)
+  const { n_attack_days = 0, n_checkin_days = 0, factors = [], simple_check = {} } = activePatterns || {};
 
   return (
     <div>
       <h1 className="screen-title">{t('patterns.title')}</h1>
+
+      {showingDemo && (
+        <Card style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', borderLeft: '4px solid #F59E0B', padding: '14px 16px', marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#92400E', marginBottom: 2 }}>
+                {t('patterns.demoBannerTitle')}
+              </div>
+              <div style={{ fontSize: 12, color: '#B45309', lineHeight: 1.4 }}>
+                {t('patterns.demoBannerDesc')}
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              style={{ padding: '6px 12px', fontSize: 12 }}
+              onClick={() => setShowingDemo(false)}
+            >
+              {t('patterns.demoBackBtn')}
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {/* Summary Banner */}
       <Card style={{ backgroundColor: '#E3F3F1', borderColor: '#CCECE7', padding: '14px 16px', marginBottom: 14 }}>
@@ -1319,6 +1385,7 @@ export function Screen07Patterns({ profile }) {
 export function Screen09DoctorSummary({ profile, attacks = [], isOnline = true, onEditAttack }) {
   const { t, formatDateTime } = useT();
   const [downloading, setDownloading] = useState(false);
+  const [downloadingDemo, setDownloadingDemo] = useState(false);
   const [exportingKind, setExportingKind] = useState(null);
   const [patternsReady, setPatternsReady] = useState(false);
 
@@ -1346,6 +1413,17 @@ export function Screen09DoctorSummary({ profile, attacks = [], isOnline = true, 
       alert(t('doctor.pdfError', { message: err.message }));
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handleDownloadDemo = async () => {
+    setDownloadingDemo(true);
+    try {
+      await api.downloadDemoReport();
+    } catch (err) {
+      alert(t('doctor.pdfError', { message: err.message }));
+    } finally {
+      setDownloadingDemo(false);
     }
   };
 
@@ -1431,6 +1509,20 @@ export function Screen09DoctorSummary({ profile, attacks = [], isOnline = true, 
             {t('doctor.pdfOfflineNote')}
           </span>
         )}
+
+        <Button
+          variant="outline"
+          fullWidth
+          icon="file-text"
+          onClick={handleDownloadDemo}
+          disabled={downloadingDemo}
+        >
+          {downloadingDemo ? t('doctor.preparingDemoPdf') : t('doctor.downloadDemoPdf')}
+        </Button>
+
+        <div style={{ textAlign: 'center', fontSize: 11, color: '#526773' }}>
+          {t('doctor.demoPdfHint')}
+        </div>
 
         <Button
           variant="outline"
