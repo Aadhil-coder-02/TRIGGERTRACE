@@ -684,3 +684,51 @@ def test_firebase_user_profile_isolation(tmp_path):
     assert r_guest_profs.status_code == 200
     assert any(p['id'] == 1 for p in r_guest_profs.get_json())
     assert all(p['id'] != alice_id for p in r_guest_profs.get_json())
+
+
+def test_attack_timezone_offset_preservation(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    db_file = tmp_path / "test_tz.db"
+    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file)})
+    client = app.test_client()
+
+    ist_now = (datetime.now(timezone.utc) + timedelta(minutes=330)).replace(tzinfo=None)
+    client_iso = ist_now.strftime('%Y-%m-%dT%H:%M:%S')
+
+    # Live attack preserves client local wall-clock time and sets logged_later=0
+    r_live = client.post('/api/attacks', json={
+        'profile_id': 1,
+        'district': 'Coimbatore',
+        'attacked_at': client_iso,
+        'live': True,
+        'tz_offset_minutes': 330,
+    })
+    assert r_live.status_code == 201
+    d_live = r_live.get_json()
+    assert d_live['attacked_at'] == client_iso
+    assert d_live['logged_later'] == 0
+
+    # Past attack logged 10 minutes ago in IST (ahead of UTC!) succeeds
+    past_ist = (ist_now - timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%S')
+    r_past = client.post('/api/attacks', json={
+        'profile_id': 1,
+        'district': 'Coimbatore',
+        'attacked_at': past_ist,
+        'live': False,
+        'tz_offset_minutes': 330,
+    })
+    assert r_past.status_code == 201
+    d_past = r_past.get_json()
+    assert d_past['attacked_at'] == past_ist
+    assert d_past['logged_later'] == 1
+
+    # Future attack relative to client timezone still fails with 400
+    future_ist = (ist_now + timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%S')
+    r_fut = client.post('/api/attacks', json={
+        'profile_id': 1,
+        'district': 'Coimbatore',
+        'attacked_at': future_ist,
+        'live': False,
+        'tz_offset_minutes': 330,
+    })
+    assert r_fut.status_code == 400

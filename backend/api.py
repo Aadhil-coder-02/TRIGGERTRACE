@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify, g, send_file, current_app
 from auth import get_current_uid, get_authorized_profile
 
@@ -14,6 +14,23 @@ def get_db():
 
 def dict_from_row(row):
     return dict(row) if row else None
+
+def _client_now(data=None):
+    """Return local wall-clock datetime using tz_offset_minutes / ?tz_offset=..., defaulting to server local time."""
+    raw_offset = None
+    if isinstance(data, dict) and data.get('tz_offset_minutes') is not None:
+        raw_offset = data.get('tz_offset_minutes')
+    elif request.args.get('tz_offset') is not None:
+        raw_offset = request.args.get('tz_offset')
+
+    if raw_offset is not None:
+        try:
+            offset_mins = int(raw_offset)
+            if -720 <= offset_mins <= 840:
+                return (datetime.now(timezone.utc) + timedelta(minutes=offset_mins)).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            pass
+    return datetime.now()
 
 # // ---- Health & Auth ----
 @api.route('/health', methods=['GET'])
@@ -150,21 +167,28 @@ def log_attack():
         return jsonify({"error": "District is required"}), 400
 
     attacked_at_raw = data.get('attacked_at')
-    live = data.get('live', False)
+    live = bool(data.get('live', False))
 
-    now = datetime.now()
-    if not attacked_at_raw or live:
-        attacked_at = now.strftime('%Y-%m-%dT%H:%M:%S')
-        logged_later = 0
-    else:
-        # User specified an attack time in the past
+    now = _client_now(data)
+    att_dt = None
+    if attacked_at_raw:
         try:
             # support ISO formats with or without seconds
-            att_dt = datetime.fromisoformat(attacked_at_raw.replace('Z', ''))
+            att_dt = datetime.fromisoformat(str(attacked_at_raw).replace('Z', ''))
+            if att_dt.tzinfo is not None:
+                att_dt = att_dt.replace(tzinfo=None)
         except ValueError:
             return jsonify({"error": "Invalid attacked_at date format"}), 400
 
-        if att_dt > now:
+    if live or not att_dt:
+        if att_dt and att_dt <= now + timedelta(minutes=5):
+            attacked_at = att_dt.strftime('%Y-%m-%dT%H:%M:%S')
+        else:
+            attacked_at = now.strftime('%Y-%m-%dT%H:%M:%S')
+        logged_later = 0
+    else:
+        # User specified an attack time in the past
+        if att_dt > now + timedelta(minutes=2):
             return jsonify({"error": "Cannot log an attack in the future"}), 400
 
         attacked_at = att_dt.strftime('%Y-%m-%dT%H:%M:%S')
@@ -275,7 +299,7 @@ def save_checkin():
 
     checkin_date = data.get('checkin_date')
     if not checkin_date:
-        checkin_date = datetime.now().strftime('%Y-%m-%d')
+        checkin_date = _client_now(data).strftime('%Y-%m-%d')
     else:
         # validate format
         try:
@@ -372,7 +396,8 @@ def get_report():
     if err:
         return err
     from report import build_report_pdf
-    pdf_bytes = build_report_pdf(profile_id)
+    prep_dt = _client_now() if request.args.get('tz_offset') is not None else None
+    pdf_bytes = build_report_pdf(profile_id, prep_dt=prep_dt)
     if pdf_bytes is None:
         return jsonify({"error": "Profile not found"}), 404
 
@@ -445,7 +470,8 @@ def get_streak():
         return err
 
     from analysis import streak
-    return jsonify(streak(profile_id=profile_id))
+    today_str = _client_now().strftime('%Y-%m-%d') if request.args.get('tz_offset') is not None else None
+    return jsonify(streak(profile_id=profile_id, today_str=today_str))
 
 # // ---- CSV Export ----
 @api.route('/export', methods=['GET'])

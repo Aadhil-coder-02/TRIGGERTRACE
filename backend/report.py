@@ -18,7 +18,7 @@ def esc(text):
         return ""
     return saxutils.escape(str(text))
 
-def build_report_pdf(profile_id):
+def build_report_pdf(profile_id, prep_dt=None):
     db = get_db()
     cur = db.cursor()
 
@@ -115,7 +115,7 @@ def build_report_pdf(profile_id):
 
     # Title & Metadata
     story.append(Paragraph("TriggerTrace: Doctor Summary", title_style))
-    prep_date = datetime.now().strftime('%d %b %Y, %H:%M')
+    prep_date = (prep_dt or datetime.now()).strftime('%d %b %Y, %H:%M')
     meta_text = f"<b>Patient:</b> {esc(profile['name'])} ({esc(profile['role'])}) &nbsp;&nbsp;|&nbsp;&nbsp; <b>District:</b> {esc(profile['district'] or 'Not set')} &nbsp;&nbsp;|&nbsp;&nbsp; <b>Prepared:</b> {esc(prep_date)}"
     story.append(Paragraph(meta_text, meta_style))
 

@@ -193,12 +193,15 @@ export const api = {
   getRisk: (profileId) => request(`/api/risk?profile_id=${profileId}`, { cache: 'no-store' }),
 
   // Symptom-Free Streak
-  getStreak: (profileId) => request(`/api/streak?profile_id=${profileId}`),
+  getStreak: (profileId) => request(`/api/streak?profile_id=${profileId}&tz_offset=${getTzOffsetMinutes()}`),
 
   // Doctor Report PDF
   downloadReport: async (profileId) => {
     const headers = await authHeaders();
-    const res = await fetch(buildApiUrl(`/api/report?profile_id=${profileId}`), { headers });
+    const res = await fetch(
+      buildApiUrl(`/api/report?profile_id=${profileId}&tz_offset=${getTzOffsetMinutes()}`),
+      { headers }
+    );
     if (!res.ok) {
       let errText = 'Failed to generate PDF';
       try {
@@ -244,8 +247,26 @@ export const api = {
 
 // ---- Offline Queue Operations ----
 
+export function getTzOffsetMinutes() {
+  return -new Date().getTimezoneOffset();
+}
+
+export function toLocalIsoDateTime(d = new Date()) {
+  const dt = typeof d === 'string' ? new Date(d) : d;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+}
+
 export async function logAttack({ profileId, district, attacked_at, live = true }) {
-  const payload = { profile_id: profileId, district, attacked_at, live };
+  const now = new Date();
+  const clientLocalIso = attacked_at || toLocalIsoDateTime(now);
+  const payload = {
+    profile_id: profileId,
+    district,
+    attacked_at: clientLocalIso,
+    live,
+    tz_offset_minutes: getTzOffsetMinutes()
+  };
 
   if (navigator.onLine) {
     try {
@@ -265,14 +286,12 @@ export async function logAttack({ profileId, district, attacked_at, live = true 
 
   // Enqueue locally
   const clientId = `local_att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const now = new Date();
-  const localIso = attacked_at || now.toISOString().slice(0, 19);
 
   const localEntry = {
     id: clientId,
     profile_id: profileId,
     district,
-    attacked_at: localIso,
+    attacked_at: clientLocalIso,
     severity: null,
     inhaler_used: null,
     logged_later: attacked_at && !live ? 1 : 0,
