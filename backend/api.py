@@ -389,12 +389,10 @@ def get_patterns():
 
 @api.route('/demo/patterns', methods=['GET'])
 def get_demo_patterns():
-    from analysis import run_analysis
-    from demo_data import get_demo_dataset
+    from demo_data import get_demo_analysis
 
-    ds = get_demo_dataset()
     bootstrap_resamples = current_app.config.get('BOOTSTRAP_RESAMPLES', 200) if current_app else 200
-    res = run_analysis(daily_table=ds['daily_table'], bootstrap_resamples=bootstrap_resamples)
+    res = get_demo_analysis(bootstrap_resamples=bootstrap_resamples)
     res['is_demo'] = True
     res['demo_label'] = 'Synthetic demo dataset (Coimbatore, 90 days)'
     return jsonify(res)

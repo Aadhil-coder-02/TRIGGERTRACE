@@ -1,4 +1,10 @@
 import os
+# Limit BLAS/OpenMP thread pools on constrained single-CPU hosts before importing numpy/sklearn
+os.environ.setdefault('OMP_NUM_THREADS', '1')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+os.environ.setdefault('MKL_NUM_THREADS', '1')
+os.environ.setdefault('NUMEXPR_NUM_THREADS', '1')
+
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -159,6 +165,14 @@ def create_app(test_config=None):
             "<!doctype html><html><body><h2>Frontend not built yet.</h2>"
             "<p>Please run <code>npm run build</code> in the <code>frontend/</code> directory.</p></body></html>"
         ), 200
+
+    # Pre-warm deterministic demo analysis on Render boot before health checks begin
+    if not app.config.get('TESTING') and os.environ.get('RENDER'):
+        try:
+            from demo_data import get_demo_analysis
+            get_demo_analysis(bootstrap_resamples=app.config.get('BOOTSTRAP_RESAMPLES', 200))
+        except Exception:
+            pass
 
     return app
 

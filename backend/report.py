@@ -50,12 +50,11 @@ def build_report_pdf(profile_id, prep_dt=None):
 
 def build_demo_report_pdf(prep_dt=None):
     """Build a clearly labeled sample Doctor Summary PDF from in-memory synthetic demo data."""
-    from analysis import run_analysis
-    from demo_data import get_demo_dataset
+    from demo_data import get_demo_analysis, get_demo_dataset
 
     ds = get_demo_dataset()
     bootstrap_resamples = current_app.config.get('BOOTSTRAP_RESAMPLES', 200) if current_app else 200
-    analysis_res = run_analysis(daily_table=ds['daily_table'], bootstrap_resamples=bootstrap_resamples)
+    analysis_res = get_demo_analysis(bootstrap_resamples=bootstrap_resamples)
     return _render_report_pdf(
         ds['profile'],
         ds['total_attacks'],

@@ -6,6 +6,8 @@ import numpy as np
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DAILY_CSV = ROOT_DIR / 'data' / 'synthetic_sample.csv'
 DEMO_DISTRICT = 'Coimbatore (synthetic)'
+_DEMO_DATASET_CACHE = None
+_DEMO_ANALYSIS_CACHE = {}
 
 
 def _fallback_synthetic_rows():
@@ -80,6 +82,10 @@ def _fallback_synthetic_rows():
 
 def get_demo_dataset():
     """Load the synthetic 90-day Coimbatore dataset strictly in memory without touching the database."""
+    global _DEMO_DATASET_CACHE
+    if _DEMO_DATASET_CACHE is not None:
+        return _DEMO_DATASET_CACHE
+
     if DAILY_CSV.exists():
         with open(DAILY_CSV, 'r', encoding='utf-8') as f:
             raw_rows = list(csv.DictReader(f))
@@ -116,7 +122,7 @@ def get_demo_dataset():
     daily_table = make_daily_table(attack_dates, checkins, env_daily)
     recent_attacks = list(reversed(attacks))[:15]
 
-    return {
+    _DEMO_DATASET_CACHE = {
         'profile': {
             'id': 0,
             'name': 'Demo Sample (Synthetic)',
@@ -127,3 +133,16 @@ def get_demo_dataset():
         'total_attacks': len(attacks),
         'recent_attacks': recent_attacks,
     }
+    return _DEMO_DATASET_CACHE
+
+
+def get_demo_analysis(bootstrap_resamples=200):
+    """Run and cache deterministic pattern analysis for the synthetic 90-day dataset."""
+    if bootstrap_resamples not in _DEMO_ANALYSIS_CACHE:
+        from analysis import run_analysis
+        ds = get_demo_dataset()
+        _DEMO_ANALYSIS_CACHE[bootstrap_resamples] = run_analysis(
+            daily_table=ds['daily_table'],
+            bootstrap_resamples=bootstrap_resamples,
+        )
+    return dict(_DEMO_ANALYSIS_CACHE[bootstrap_resamples])

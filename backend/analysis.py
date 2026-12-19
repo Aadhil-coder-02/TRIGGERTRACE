@@ -244,7 +244,7 @@ def run_analysis(profile_id=None, daily_table=None, min_attacks=None, min_checki
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
 
-    clf = LogisticRegression(C=1.0, max_iter=1000)
+    clf = LogisticRegression(max_iter=1000)
     clf.fit(X_scaled, y)
     base_ors = np.exp(clf.coef_[0])
 
@@ -260,7 +260,7 @@ def run_analysis(profile_id=None, daily_table=None, min_attacks=None, min_checki
         X_b = X[indices]
         scaler_b = StandardScaler()
         X_b_scaled = scaler_b.fit_transform(X_b)
-        clf_b = LogisticRegression(C=1.0, max_iter=1000)
+        clf_b = LogisticRegression(max_iter=1000)
         clf_b.fit(X_b_scaled, y_b)
         boot_ors.append(np.exp(clf_b.coef_[0]))
 
