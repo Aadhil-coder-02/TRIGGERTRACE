@@ -9,7 +9,6 @@ TriggerTrace is an installable web app (PWA) that helps people with asthma find 
 > **Status:** Prototype (version 1.0)
 
 **Live app:** https://triggertrace.vercel.app
-**Backend health check:** `https://<your-backend-url>/api/health`
 
 ---
 
