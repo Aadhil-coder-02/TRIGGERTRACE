@@ -127,7 +127,7 @@ export function Screen00Auth({ onGuestContinue, onSignedIn }) {
           {t('auth.title')}
         </h1>
         <p className="body-text" style={{ marginBottom: 18 }}>
-          {t('auth.subtitle')}
+          {isFirebaseConfigured ? t('auth.subtitleRequired') : t('auth.subtitle')}
         </p>
 
         {!isFirebaseConfigured && (
@@ -175,16 +175,18 @@ export function Screen00Auth({ onGuestContinue, onSignedIn }) {
             <span>{signingIn ? t('auth.signingIn') : t('auth.googleBtn')}</span>
           </button>
 
-          <Button
-            variant="outline"
-            fullWidth
-            onClick={() => {
-              setGuestMode(true);
-              onGuestContinue?.();
-            }}
-          >
-            {t('auth.guestBtn')}
-          </Button>
+          {!isFirebaseConfigured && (
+            <Button
+              variant="outline"
+              fullWidth
+              onClick={() => {
+                setGuestMode(true);
+                onGuestContinue?.();
+              }}
+            >
+              {t('auth.guestBtn')}
+            </Button>
+          )}
         </div>
 
         <div style={{ fontSize: 11, color: '#526773', textAlign: 'center', marginTop: 14 }}>

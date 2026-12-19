@@ -30,7 +30,8 @@ import {
 import {
   onFirebaseAuthStateChanged,
   handleAuthRedirect,
-  signOutUser
+  signOutUser,
+  isFirebaseConfigured
 } from './firebase';
 import { useT } from './i18n';
 
@@ -93,7 +94,7 @@ export default function App() {
         setGuestMode(false);
         setGuestModeState(false);
         loadData(getProfileId());
-      } else {
+      } else if (!isFirebaseConfigured && isGuestMode()) {
         loadData(getProfileId());
       }
     });
@@ -147,7 +148,7 @@ export default function App() {
         handleProfileSelect(pList[0].id);
       } else {
         const defaultProf = await api.createProfile({
-          name: 'Demo user',
+          name: firebaseUser?.displayName || 'My profile',
           role: 'self',
           district: 'Coimbatore'
         });
@@ -192,7 +193,7 @@ export default function App() {
 
   // Determine which screens show back button and hide tab bar
   // Screens 00 (Auth), 01 (Safety), 03 (FollowUp), 04 (AddPast), 12 (Design) hide tab bar
-  const showAuthScreen = safetyAcked && !isDesignRoute && authReady && !firebaseUser && !guestMode;
+  const showAuthScreen = safetyAcked && !isDesignRoute && authReady && !firebaseUser && (isFirebaseConfigured || !guestMode);
   const isBackScreen = subScreen === 'followup' || subScreen === 'add-past' || isDesignRoute;
   const hideTabBar = !safetyAcked || showAuthScreen || isBackScreen;
 

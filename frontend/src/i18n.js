@@ -220,6 +220,7 @@ export const en = {
 
   'auth.title': 'Sign in to TriggerTrace',
   'auth.subtitle': 'Sign in with Google (OAuth 2.0 via Firebase) to keep your asthma logs tied to your account, or continue in Demo mode.',
+  'auth.subtitleRequired': 'Sign in with Google to keep your personal asthma logs and profile private to your account.',
   'auth.googleBtn': 'Continue with Google',
   'auth.signingIn': 'Signing in...',
   'auth.guestBtn': 'Continue in Demo / Guest mode',
@@ -489,6 +490,7 @@ export const ta = {
 
   'auth.title': 'TriggerTrace-இல் உள்நுழையவும்',
   'auth.subtitle': 'உங்கள் ஆஸ்துமா (Asthma) பதிவுகளை உங்கள் கணக்கில் சேமிக்க Google (Firebase OAuth 2.0) மூலம் உள்நுழையவும், அல்லது மாதிரி பயன்முறையில் தொடரவும்.',
+  'auth.subtitleRequired': 'உங்கள் ஆஸ்துமா (Asthma) பதிவுகளையும் சுயவிவரத்தையும் உங்கள் கணக்கில் தனிப்பட்டதாகச் சேமிக்க Google மூலம் உள்நுழையவும்.',
   'auth.googleBtn': 'Google மூலம் தொடரவும்',
   'auth.signingIn': 'உள்நுழைகிறது...',
   'auth.guestBtn': 'மாதிரி / விருந்தினர் பயன்முறையில் தொடரவும்',
