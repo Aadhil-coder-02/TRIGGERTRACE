@@ -1100,7 +1100,7 @@ export function Screen05CheckIn({ profile, checkins = [], attacks = [], streak =
 // ============================================================================
 // 07 & 08 Patterns (Ok / Not Enough Data)
 // ============================================================================
-export function Screen07Patterns({ profile }) {
+export function Screen07Patterns({ profile, attacks = [] }) {
   const { t, translateVerdict, translateFactor } = useT();
   const [patterns, setPatterns] = useState(null);
   const [demoPatterns, setDemoPatterns] = useState(null);
@@ -1194,6 +1194,7 @@ export function Screen07Patterns({ profile }) {
   if (!showingDemo && (!activePatterns || activePatterns.status === 'not_enough_data')) {
     const nAttacks = activePatterns?.n_attack_days || 0;
     const nCheckins = activePatterns?.n_checkin_days || 0;
+    const totalSyncedAttacks = attacks.filter(a => !a.queued).length;
 
     return (
       <div>
@@ -1207,10 +1208,23 @@ export function Screen07Patterns({ profile }) {
             {t('patterns.waitingDesc')}
           </p>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 40, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 40, marginBottom: totalSyncedAttacks > nAttacks ? 16 : 20 }}>
             <RingProgress value={nAttacks} max={10} label={t('patterns.attacksLabel')} color="#B91C1C" />
             <RingProgress value={nCheckins} max={30} label={t('patterns.checkinDaysLabel')} color="#178578" />
           </div>
+
+          {totalSyncedAttacks > nAttacks && (
+            <div style={{
+              fontSize: 12,
+              color: '#526773',
+              backgroundColor: '#F2F6F8',
+              borderRadius: 10,
+              padding: '8px 12px',
+              lineHeight: 1.45
+            }}>
+              {t('patterns.distinctDaysNote', { total: totalSyncedAttacks, days: nAttacks })}
+            </div>
+          )}
         </Card>
 
         {/* Disclaimer card */}

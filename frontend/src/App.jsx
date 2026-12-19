@@ -299,6 +299,7 @@ export default function App() {
                 ) : currentTab === 'patterns' ? (
                   <Screen07Patterns
                     profile={currentProfile}
+                    attacks={attacks}
                   />
                 ) : currentTab === 'doctor' ? (
                   <Screen09DoctorSummary
